@@ -44,7 +44,7 @@ dependencies = [
     # runtime one in v1.1.0 when the program's own output moved onto it. The
     # docs generator still uses it for the README SVG, which is now a
     # by-product of the program being styled rather than the reason for it.
-    "rich>=13.7,<15.0",
+    "rich>=13.7,<16.0",
 ]
 
 [project.urls]

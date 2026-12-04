@@ -3,6 +3,18 @@
 All notable changes to this project are documented in this file. The
 format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.1] - 2026-12-04
+
+### Changed
+- **`README.md`'s topology 2 (`Burp → secondeye → target`) now says whether
+  Burp needs `secondeye`'s CA.** It covered browser trust and `secondeye`'s own
+  outbound trust but left out the middle leg, where Burp is the TLS client
+  against `secondeye`'s leaf — the one leg `secondeye`'s certificate is
+  actually on. No import is needed unless Burp's upstream TLS verification is
+  enabled, in which case the root goes under its *Custom CA certificates*
+  panel. `SPEC.md` §5.1's trust table notes the same for any client that is
+  itself an intercepting proxy.
+
 ## [1.4.0] - 2026-11-21
 
 ### Added

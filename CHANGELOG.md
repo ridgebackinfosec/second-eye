@@ -3,6 +3,24 @@
 All notable changes to this project are documented in this file. The
 format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.2] - 2026-12-04
+
+### Changed
+- **`README.md` now documents what happens to replayed requests.** The
+  in-scope path parses and re-sends rather than relaying bytes, which never
+  shows while browsing but changes hand-built traffic from Burp Repeater and
+  Intruder, `curl` or a fuzzing script. A new "Replaying requests" subsection
+  under Operational considerations covers the four behavioural differences
+  (normalization, discarded trailing bytes, dropped-or-stalled unparseable
+  requests, no HTTP/2) and three volume limits (no upstream connection reuse,
+  `--max-connections`, the 64 KiB cleartext header-block cap), each verified
+  against the real proxy rather than read off the source. Most of these are
+  loud; the discarded-trailing-bytes case is not — a smuggling payload reaches
+  the target with its headers intact but without the smuggled portion, so the
+  test reads as *not vulnerable*, which is worth knowing before trusting a
+  negative result taken through `secondeye`. `SPEC.md` §4.9 records the same
+  consequence.
+
 ## [1.4.1] - 2026-12-04
 
 ### Changed

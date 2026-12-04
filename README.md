@@ -141,6 +141,11 @@ secondeye ca export --format der > secondeye-ca.der
 `secondeye` presents a leaf-only chain, so the root is what has to be trusted —
 there is no intermediate to import.
 
+This is also the wiring where Burp's own tools become `secondeye`'s client, so
+it's worth reading [Replaying requests](#replaying-requests-repeater-intruder-scripts)
+before sending Repeater or Intruder traffic through it: hand-built requests
+don't survive the hop as literally as browsing does.
+
 **3. Client → secondeye → target.** No interception proxy at all.
 
 ```sh
@@ -468,7 +473,7 @@ capture:
 
 <!-- BEGIN GENERATED: proxy-status -->
 ```text
-▌ secondeye 1.4.1   running   127.0.0.1:18079  →  none (--no-upstream)
+▌ secondeye 1.4.2   running   127.0.0.1:18079  →  none (--no-upstream)
 
   scope     127.0.0.1
   capture   ● auth-flow-test   3 requests   since 09:15:00
@@ -639,6 +644,65 @@ Two properties of the design above are worth knowing before pointing
   proxy chaining works (the same is true of Burp's or mitmproxy's own
   upstream-proxy features), not a `secondeye`-specific defect, but the
   blast radius is larger than the flag's name alone suggests.
+
+### Replaying requests (Repeater, Intruder, scripts)
+
+In-scope HTTPS traffic is **parsed and re-sent, not piped byte-for-byte**:
+`secondeye` terminates TLS, parses the request as HTTP/1.1, and builds a fresh
+request upstream from what it parsed. For browsing that distinction never
+shows, because browsers only emit well-formed HTTP/1.1. For hand-built or
+machine-generated requests — Burp Repeater and Intruder, `curl`, a fuzzing
+script — it shows in four ways:
+
+- **Byte-exact control is gone.** Header order is normalized (`Host` is hoisted
+  first), bare-LF line endings become CRLF, and framing is re-derived from the
+  parse. A request that exists to probe a parser difference is not the request
+  the target receives.
+- **Anything after the end of the message is discarded.** A request-smuggling
+  payload (`Content-Length` + `Transfer-Encoding: chunked`, with a smuggled
+  request after the terminating `0` chunk) is forwarded *with both headers
+  intact* but without the smuggled portion — so the target answers normally,
+  the capture looks benign, and the test reads as **not vulnerable** when it
+  was never actually sent. This is the one failure mode here that lies to you
+  rather than erroring.
+- **Unparseable requests are dropped with no response**, and incomplete ones
+  hang. A duplicate `Content-Length`, or a space before a header's colon,
+  closes the connection without a reply and without opening an upstream
+  connection at all; a body shorter than its declared framing simply waits.
+  Repeater shows an empty response or a timeout, not an error from the target.
+  `Expect: 100-continue` is the same shape: the interim `100` is never relayed
+  to the client, so a client that waits for it before sending its body stalls
+  until its own timeout. (Clients that send the body immediately are fine.)
+- **HTTP/2 cannot traverse it.** ALPN is pinned to `http/1.1`, so Burp
+  negotiates 1.1 by itself and everything works. If you force HTTP/2 anyway
+  (Repeater's ALPN override), the connection preface is mis-parsed as an
+  HTTP/1.1 request rather than rejected, and the exchange fails confusingly.
+  HTTP/2-specific work — h2 header smuggling, single-packet race attacks —
+  needs Burp pointed straight at the target.
+
+Three more practical limits on volume:
+
+- **One upstream TCP+TLS connection per request.** There is no upstream
+  connection reuse: two requests over one client keep-alive connection open two
+  connections to the target. Burp features built on a shared connection behave
+  differently through `secondeye` — Repeater's *Send group in sequence (single
+  connection)*, connection-level auth (NTLM/Kerberos), connection-warmed
+  timing — and Intruder pays a full handshake per request, which is slower and
+  far more visible to rate-limiting.
+- **`--max-connections` (default 256)** is a hard cap; over it, connections are
+  closed immediately with no error body. Raise it before a high-concurrency
+  Intruder run.
+- **A 64 KiB limit on the request-line-plus-headers block of a cleartext
+  request**, logged as `unreadable/oversized request` when exceeded. A huge
+  payload in a URL or header over plain HTTP is dropped; HTTPS is unaffected,
+  since only the `CONNECT` line passes through that path.
+
+None of the above is a bug — it falls out of being a recording proxy that
+understands HTTP rather than a blind relay (out-of-scope traffic *is* a blind
+relay, and none of this applies there). The rule of thumb: drive your normal
+testing through `secondeye` and let it record, but run byte-level or
+connection-level attacks with Burp pointed directly at the target, where
+nothing is between you and it.
 
 ---
 

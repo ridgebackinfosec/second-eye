@@ -126,6 +126,21 @@ to trust Burp's CA, since Burp is what terminates TLS for it; `secondeye` needs
 to trust nothing extra, because it connects onward with the normal system trust
 store.
 
+On the middle leg, Burp is itself the TLS client: `secondeye` terminates TLS
+for in-scope hosts and presents a leaf certificate signed by its own root. Burp
+does not verify upstream server certificates by default, so **you do not need
+to import `secondeye`'s CA into Burp** for this wiring to work. If you have
+turned that verification on (Burp's Settings → Network → TLS → *Verify upstream
+TLS*), add `secondeye`'s root on that same panel under *Custom CA
+certificates*:
+
+```sh
+secondeye ca export --format der > secondeye-ca.der
+```
+
+`secondeye` presents a leaf-only chain, so the root is what has to be trusted —
+there is no intermediate to import.
+
 **3. Client → secondeye → target.** No interception proxy at all.
 
 ```sh
@@ -137,8 +152,9 @@ browser (proxy: 127.0.0.1:8079) → secondeye :8079 → target
 ```
 
 In topologies 1 and 3 the client talks TLS to `secondeye`, so the client must
-trust `secondeye`'s CA — that's the next section. In topology 2 it doesn't,
-because Burp is the thing your browser is talking to.
+trust `secondeye`'s CA — that's the next section. In topology 2 your browser
+doesn't, because Burp is the thing it's talking to, and Burp itself only does
+with upstream TLS verification turned on — see the note above.
 
 ---
 
@@ -209,9 +225,10 @@ below). If you'd rather export it yourself: Burp/ZAP → Proxy → Options → C
 Certificate → export DER, then `openssl x509 -inform der -in burp-ca.der -out
 burp-ca.pem`.
 
-Topologies 2 and 3 need none of this: `secondeye` connects straight to the
-target with the normal system trust store, which is what `--no-upstream`
-selects.
+Topologies 2 and 3 need no upstream CA at all: `secondeye` connects straight to
+the target with the normal system trust store, which is what `--no-upstream`
+selects. (Topology 2's own trust question runs the other way — whether *Burp*
+needs `secondeye`'s CA — and is answered in that topology's note above.)
 
 ---
 
@@ -451,7 +468,7 @@ capture:
 
 <!-- BEGIN GENERATED: proxy-status -->
 ```text
-▌ secondeye 1.4.0   running   127.0.0.1:18079  →  none (--no-upstream)
+▌ secondeye 1.4.1   running   127.0.0.1:18079  →  none (--no-upstream)
 
   scope     127.0.0.1
   capture   ● auth-flow-test   3 requests   since 09:15:00
